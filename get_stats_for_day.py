@@ -42,6 +42,10 @@ def degrees_to_compass_letters(deg):
 
 def get_stats_for_day(climate_id, year, month, day):
     data = fetch.all_hourly_for(climate_id, first_year=year, last_year=year)
+    if data.empty:
+        raise ValueError(
+            f"no data found for climate id {climate_id} and year {year} (delete the cached file if you think this is a mistake)."
+        )
     mask = (
         (data.loc[:, "Year"] == year)
         & (data.loc[:, "Month"] == month)
@@ -52,7 +56,7 @@ def get_stats_for_day(climate_id, year, month, day):
     return data.loc[mask, :]
 
 
-df = get_stats_for_day(climate_id=STATION_ID_GRETNA, year=2025, month=8, day=23)
+df = get_stats_for_day(climate_id=STATION_ID_GRETNA, year=2025, month=10, day=1)
 
 # The period of time that is more likely to be when we were driving, between 9am and 9pm
 daytime_mask = (df.loc[:, "Time (LST)"] > "09:00") & (df.loc[:, "Time (LST)"] <= "21:00")

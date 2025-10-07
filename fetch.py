@@ -6,10 +6,12 @@ import requests
 # TODO: figure out how to check if the cached version is up to date
 # Maybe by checking if the cached file covers the entirety of the expected time range?
 
-base_url = "https://dd.weather.gc.ca"
+# Seems like the old link was changed.  The new link I've posted is (I think) their experimental address.  But it seems to have the data I'm looking for so I'll use it for now.
+# base_url = "https://dd.weather.gc.ca"
+base_url = "https://hpfx.collab.science.gc.ca/static"
 cache_path = "./cache"
 
-rel_path_station_list = "./climate/observations/climate_station_list.csv"
+rel_path_station_list = "climate/observations/climate_station_list.csv"
 
 provincial_code_lookup = {"MANITOBA": "MB"}
 
@@ -19,11 +21,10 @@ def _file(file_url, file_path):
     response = requests.get(file_url)
     if response.status_code == 200:
         file_contents = response.content
-    elif response.status_code == 404:
+    else:
         # To prevent us from going back to the server for files that will never be there, create the file but leave it empty.
         file_contents = b""
-    else:
-        raise FileNotFoundError(f"unable to download file, got code: {response.status_code}")
+        print(f"WARN: unable to download file, got code: {response.status_code}")
 
     os.makedirs(os.path.dirname(file_path), exist_ok=True)
     with open(file_path, "wb") as f:
@@ -33,12 +34,12 @@ def _file(file_url, file_path):
 
 def file(relative_path) -> pandas.DataFrame:
     """Try to get a file from the cache, but if it's not there, then try to download it"""
-    path_to_cache = cache_path + relative_path
-    file_url = base_url + relative_path
+    path_to_cache = f"{cache_path}/{relative_path}"
+    file_url = f"{base_url}/{relative_path}"
 
     # If the file isn't there, try downloading it first.
     if not os.path.exists(path_to_cache):
-        print(f"no cached file, now downloading: {relative_path}")
+        print(f"no cached file, now downloading: {file_url}")
         _file(file_url=file_url, file_path=path_to_cache)
 
     # If the file is empty, then that means there is no file on the server with that name.
@@ -69,14 +70,9 @@ def all_daily_for(climate_id, first_year=None, last_year=None):
             path = path_for_daily_data(
                 climate_id=climate_id, year=year, month=month, province=province
             )
-            try:
-                new_df = file(path)
-                if not new_df.empty:
-                    df = pandas.concat([df, new_df], ignore_index=True)
-            except FileNotFoundError:
-                # Even though we know which years should exist on the server, we don't know that
-                # all months of each year have data.
-                print(f"WARNING: no daily data for station {climate_id} on {year}-{month}")
+            new_df = file(path)
+            if not new_df.empty:
+                df = pandas.concat([df, new_df], ignore_index=True)
     return df
 
 
@@ -93,19 +89,16 @@ def all_hourly_for(climate_id, first_year=None, last_year=None):
         last_year = int(stations.loc[this_station_mask, "HLY Last Year"].values[0])
     df = pandas.DataFrame()
     for year in range(first_year, last_year + 1):
-        try:
-            path = path_for_hourly_data(climate_id=climate_id, year=year, province=province)
-            new_df = file(path)
-            if not new_df.empty:
-                df = pandas.concat([df, new_df], ignore_index=True)
-        except FileNotFoundError:
-            print(f"WARNING: no hourly data for station {climate_id} on {year}")
+        path = path_for_hourly_data(climate_id=climate_id, year=year, province=province)
+        new_df = file(path)
+        if not new_df.empty:
+            df = pandas.concat([df, new_df], ignore_index=True)
     return df
 
 
 def path_for_daily_data(climate_id, year, month, province):
-    return f"./climate/observations/daily/csv/{province}/climate_daily_{province}_{climate_id}_{year}-{month:02d}_P1D.csv"
+    return f"climate/observations/daily/csv/{province}/climate_daily_{province}_{climate_id}_{year}-{month:02d}_P1D.csv"
 
 
 def path_for_hourly_data(climate_id, year, province):
-    return f"./climate/observations/hourly/csv/{province}/climate_hourly_{province}_{climate_id}_{year}_P1H.csv"
+    return f"climate/observations/hourly/csv/{province}/climate_hourly_{province}_{climate_id}_{year}_P1H.csv"
