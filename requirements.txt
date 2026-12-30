@@ -1,2 +1,4 @@
 requests
 pandas
+plotly
+tzdata>=2026.6

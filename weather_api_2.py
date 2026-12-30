@@ -12,21 +12,29 @@ base_url = "https://api.weather.gc.ca"
 
 
 def get_hourly_for_station(
-    station_id, start: datetime.datetime, stop: datetime.datetime, limit=24
+    station_id, start: datetime.datetime, stop: datetime.datetime
 ) -> pandas.DataFrame:
-    """`day` should be tz naive, and is assumed to be in local time."""
-    if start.tzinfo or stop.tzinfo:
-        raise ValueError("start/stop should not have timezone info")
+    """Get the hourly readings from `start` to `stop` (inclusive), which must be tz aware."""
+    if start.tzinfo is None or stop.tzinfo is None:
+        raise ValueError("start/stop should have timezone info")
+    start = start.astimezone(datetime.timezone.utc)
+    stop = stop.astimezone(datetime.timezone.utc)
+
+    # The server can only filter by LOCAL_DATE, which doesn't follow daylight saving time.  So ask for
+    # a window wide enough for any Canadian timezone (UTC-9 to UTC-2), then narrow it down by UTC_DATE.
+    query_start = (start - datetime.timedelta(hours=9)).replace(tzinfo=None)
+    query_stop = (stop - datetime.timedelta(hours=2)).replace(tzinfo=None)
+    limit = int((query_stop - query_start) / datetime.timedelta(hours=1)) + 1
 
     route_hourly = "/collections/climate-hourly/items"
 
-    properties = ["LOCAL_DATE", "TEMP", "WIND_DIRECTION", "WIND_SPEED"]
+    properties = ["UTC_DATE", "TEMP", "WIND_DIRECTION", "WIND_SPEED"]
     params = {
         "f": "json",
         "limit": limit,
         "properties": ",".join(properties),
         "skipGeometry": True,
-        "datetime": f"{start.isoformat()}Z/{stop.isoformat()}Z",
+        "datetime": f"{query_start.isoformat()}Z/{query_stop.isoformat()}Z",
         "CLIMATE_IDENTIFIER": station_id,
     }
 
@@ -35,4 +43,6 @@ def get_hourly_for_station(
         raise ValueError(f"Failed to get hourly data: {r.status_code}")
     properties = [f["properties"] for f in r.json()["features"]]
     df = pandas.DataFrame(properties)
-    return df
+    if df.empty:
+        return df
+    return df[pandas.to_datetime(df["UTC_DATE"], utc=True).between(start, stop)]
