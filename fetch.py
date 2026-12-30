@@ -29,7 +29,7 @@ def _file(file_url, file_path):
     os.makedirs(os.path.dirname(file_path), exist_ok=True)
     with open(file_path, "wb") as f:
         f.write(file_contents)
-    print(f"downloaded and saved file: {file_path}")
+    print(f"saved file: {file_path}")
 
 
 def file(relative_path) -> pandas.DataFrame:
@@ -102,3 +102,19 @@ def path_for_daily_data(climate_id, year, month, province):
 
 def path_for_hourly_data(climate_id, year, province):
     return f"climate/observations/hourly/csv/{province}/climate_hourly_{province}_{climate_id}_{year}_P1H.csv"
+
+
+def get_stats_for_day(climate_id, year, month, day):
+    data = all_hourly_for(climate_id, first_year=year, last_year=year)
+    if data.empty:
+        raise ValueError(
+            f"no data found for climate id {climate_id} and year {year} (delete the cached file if you think this is a mistake)."
+        )
+    mask = (
+        (data.loc[:, "Year"] == year)
+        & (data.loc[:, "Month"] == month)
+        & (data.loc[:, "Day"] == day)
+    )
+    if mask.sum() == 0:
+        raise ValueError("No data found for that day.")
+    return data.loc[mask, :]

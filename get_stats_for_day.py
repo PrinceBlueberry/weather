@@ -1,6 +1,15 @@
-import fetch
+from weather_api_2 import get_hourly_for_station
+import datetime
+import numpy
+import pandas
 
 STATION_ID_GRETNA = "5021220"
+
+# One day per line
+DAYS = """
+2026-05-22
+2026-05-30
+"""
 
 
 def degrees_to_compass_letters(deg):
@@ -36,36 +45,44 @@ def degrees_to_compass_letters(deg):
         return "WNW"
     elif deg < 326.25:
         return "NW"
-    else:
+    elif deg < 348.75:
         return "NNW"
+    else:
+        return "N"
 
 
-def get_stats_for_day(climate_id, year, month, day):
-    data = fetch.all_hourly_for(climate_id, first_year=year, last_year=year)
-    if data.empty:
-        raise ValueError(
-            f"no data found for climate id {climate_id} and year {year} (delete the cached file if you think this is a mistake)."
-        )
-    mask = (
-        (data.loc[:, "Year"] == year)
-        & (data.loc[:, "Month"] == month)
-        & (data.loc[:, "Day"] == day)
-    )
-    if mask.sum() == 0:
-        raise ValueError("No data found for that day.")
-    return data.loc[mask, :]
+def mean_wind_direction(df):
+    """Circular mean of the hourly wind directions in degrees [0, 360), or NaN if there is none.
+
+    A plain mean doesn't work for angles: 350° and 10° would average to 180° (S) instead of 0° (N).
+    """
+    # Calm hours are reported with a direction of 0, which isn't a real direction.
+    radians = numpy.radians(df.loc[df["WIND_SPEED"] > 0, "WIND_DIRECTION"].astype(float) * 10)
+    return numpy.degrees(numpy.arctan2(numpy.sin(radians).mean(), numpy.cos(radians).mean())) % 360
 
 
-df = get_stats_for_day(climate_id=STATION_ID_GRETNA, year=2025, month=10, day=1)
+def stats_row(day: datetime.date):
+    """One row for the given day.  Cells are left blank where there is no data."""
+    # The period of time that is more likely to be when we were driving, between 9am and 9pm
+    start = datetime.datetime.combine(day, datetime.time(hour=9))
+    stop = start + datetime.timedelta(hours=12)
+    df = get_hourly_for_station(station_id=STATION_ID_GRETNA, start=start, stop=stop)
+    if df.empty:
+        return [str(day), "", "", ""]
 
-# The period of time that is more likely to be when we were driving, between 9am and 9pm
-daytime_mask = (df.loc[:, "Time (LST)"] > "09:00") & (df.loc[:, "Time (LST)"] <= "21:00")
+    temp = df["TEMP"].mean()
+    wind_speed = df["WIND_SPEED"].mean()
+    # NOTE: wind direction can vary wildly during the day
+    wind_dir = mean_wind_direction(df)
+    return [
+        str(day),
+        "" if pandas.isna(temp) else f"{temp:.1f}",
+        "" if pandas.isna(wind_speed) else f"{wind_speed:.1f}",
+        "" if pandas.isna(wind_dir) else degrees_to_compass_letters(wind_dir),
+    ]
 
 
-print(f"Daytime mean temperature: {df.loc[daytime_mask, 'Temp (°C)'].mean()} [°C]")
-# print(f"Daytime high temperature: {df.loc[daytime_mask, 'Temp (°C)'].max()} [°C]")
-print(f"Daytime average wind speed: {df.loc[daytime_mask, 'Wind Spd (km/h)'].mean()} [km/h]")
-# NOTE: wind direction can vary wildly during the day
-print(
-    f"Average wind direction: {degrees_to_compass_letters(df.loc[daytime_mask, 'Wind Dir (10s deg)'].mean() * 10)}"
-)
+# Tab-separated, so that pasting into Google Sheets puts each value in its own cell.
+print("Day", "Mean temp [°C]", "Mean wind speed [km/h]", "Mean wind direction", sep="\t")
+for line in DAYS.split():
+    print(*stats_row(datetime.date.fromisoformat(line)), sep="\t")

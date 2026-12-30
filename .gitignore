@@ -1,2 +1,5 @@
 # Downloaded files
 /cache/
+
+# IDE config
+.idea
